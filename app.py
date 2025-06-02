@@ -12,7 +12,7 @@ genai.configure(api_key=os.getenv("GOOGLE_API_KEY"))
 # Gemini Pro Response
 def get_gemini_repsonse(input):
     # Assigning the Model
-    model=genai.GenerativeModel('gemini-pro')
+    model=genai.GenerativeModel('gemini-1.5-flash')
     response=model.generate_content(input)
     return response.text
 
@@ -48,6 +48,48 @@ submit = st.button("Submit")
 
 if submit:
     if uploaded_file is not None:
-        text=input_pdf_text(uploaded_file)
-        response=get_gemini_repsonse(input_prompt)
-        st.subheader(response)
+        text = input_pdf_text(uploaded_file)
+        prompt = input_prompt.format(text=text, jd=jd)
+        response = get_gemini_repsonse(prompt)
+        try:
+            # Try parsing as JSON directly first
+            try:
+                # Remove code block markers if present
+                cleaned = response.strip()
+                if cleaned.startswith('```'):
+                    cleaned = cleaned.strip('`')
+                    # Remove possible language tag (e.g., ```json\n)
+                    cleaned = '\n'.join(cleaned.split('\n')[1:])
+                result = json.loads(cleaned)
+            except Exception:
+                # Fallback: replace single quotes and try again
+                cleaned = response.replace("'", '"').strip()
+                if cleaned.startswith('```'):
+                    cleaned = cleaned.strip('`')
+                    cleaned = '\n'.join(cleaned.split('\n')[1:])
+                result = json.loads(cleaned)
+            jd_match = result.get("JD Match", "N/A")
+            missing = result.get("MissingKeywords", [])
+            if isinstance(missing, str):
+                try:
+                    missing = json.loads(missing.replace("'", '"'))
+                except:
+                    missing = [missing]
+            profile_summary = result.get("Profile Summary", "No summary provided.")
+            # Format missing keywords as bullet list in HTML
+            missing_html = '<ul>' + ''.join(f'<li>{kw}</li>' for kw in missing) + '</ul>' if missing else 'None'
+            # Format profile summary with line breaks for readability
+            profile_html = f'<div style="white-space:pre-line">{profile_summary}</div>'
+            table_html = f'''
+            <table style="width:100%; border-collapse: collapse;">
+                <tr><th style="text-align:left; border-bottom:1px solid #ddd;">Metric</th><th style="text-align:left; border-bottom:1px solid #ddd;">Value</th></tr>
+                <tr><td><b>JD Match</b></td><td>{jd_match}</td></tr>
+                <tr><td><b>Missing Keywords</b></td><td>{missing_html}</td></tr>
+                <tr><td><b>Profile Summary</b></td><td>{profile_html}</td></tr>
+            </table>
+            '''
+            st.subheader("ATS Evaluation Results")
+            st.markdown(table_html, unsafe_allow_html=True)
+        except Exception as e:
+            st.error("Could not parse ATS response. Raw response:")
+            st.code(response)
